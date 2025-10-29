@@ -1,0 +1,71 @@
+aaa new-model
+!
+!
+aaa group server tacacs+ aaa_servers
+ server name 193.37.168.61
+ server name 193.37.168.62
+ server name 193.37.170.61
+ server name 193.37.170.62
+ ip vrf forwarding WAN-2002
+ ip tacacs source-interface Loopback11
+!
+aaa authentication banner 
+ 
+       *Unauthorized use is prohibited*
+
+aaa authentication fail-message 
+ 
+      *Your Authentication FAILED*
+
+aaa authentication login default group aaa_servers local
+aaa authentication enable default group aaa_servers enable
+aaa authorization console
+aaa authorization exec default group aaa_servers local if-authenticated 
+aaa authorization commands 0 default group aaa_servers if-authenticated 
+aaa authorization commands 1 default group aaa_servers if-authenticated 
+aaa authorization commands 2 default group aaa_servers local if-authenticated 
+aaa authorization commands 8 default group aaa_servers local if-authenticated 
+aaa authorization commands 15 default group aaa_servers local if-authenticated 
+aaa authorization network default group aaa_servers local if-authenticated 
+aaa accounting send stop-record authentication failure vrf WAN-2002
+aaa accounting delay-start
+aaa accounting suppress null-username
+aaa accounting exec default
+ action-type start-stop
+ group aaa_servers
+!
+aaa accounting commands 1 default
+ action-type start-stop
+ group aaa_servers
+!
+aaa accounting commands 2 default
+ action-type start-stop
+ group aaa_servers
+!
+aaa accounting commands 8 default
+ action-type start-stop
+ group aaa_servers
+!
+aaa accounting commands 15 default
+ action-type start-stop
+ group aaa_servers
+!
+aaa accounting network default
+ action-type start-stop
+ group aaa_servers
+!
+aaa accounting connection default
+ action-type start-stop
+ group aaa_servers
+!
+aaa accounting system default
+ action-type start-stop
+ group aaa_servers
+!
+!
+!
+!
+!
+!
+!
+aaa session-id common
