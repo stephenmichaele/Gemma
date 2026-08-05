@@ -1,0 +1,52 @@
+802.1X Protocol Impact & Resource Evaluation
+Data Plane & Line-Rate Performance
+Unlike Layer 2 tunnelling or encryption mechanisms (such as MACsec, VXLAN or GRE) that append encapsulation headers to user data, IEEE 802.1X operates strictly as a port-based control plane gatekeeper.
+·         Zero Encapsulation Overhead: Once an endpoint successfully completes EAP-TLS authentication and the switch port transitions to an Authorised state, standard user data frames undergo zero modification. No extra bytes, tags, or wrappers are added to Layer 2 frames.
+·         Standard MTU Preservation: Because no packet headers are altered or enlarged, the MTU remains at standard 1500 bytes (or configured Jumbo frame size). Endpoints suffer zero risk of path MTU Discovery issues or MSS fragmentation.
+·         ASIC Line-Rate Speed: Frame forwarding is handled natively by the switch ASIC in hardware. Hardware throughput, switching backplane performance, and latency remain identical to unauthenticated access ports.
+Cryptographic Overhead & Remote WAN Architecture
+When local access switches authenticate clients against centralised Cisco ISE Policy Services Nodes (PSNs) located at the DCs across a Service Provider WAN, the authentication process is split across two distinct network segments:
+
+EAPOL vs. RADIUS Split Exchange
+1.      Local Access Link (Layer 2 EAPOL): The 5 to 8 frame pairs exchanged between the client supplicant and the local switch take place entirely on the local LAN at wire speed.
+2.      WAN Link (Layer 3 RADIUS over UDP): The switch encapsulates those EAP payloads into RADIUS Access-Request and Access-Challenge packets (UDP 1812/1813) and routes then across e.g. the BT MPLS WAN to the PSN in the DC (East or West).
+RSA vs. ECC Overhead Over WAN Circuits
+Carrying EAP-TLS handshakes across a service provider WAN amplifies the benefits of moving to Elliptical Curve Cryptography (ECC / ECDSA P-384):
+·         WAN Packet Fragmentation Avoided: Legacy RSA-3072/4096 certificate chains generate large payloads (~12 KB – 18 KB). When wrapped in RADIUS and routed across WAN circuits, these payloads exceed the Path MTU and fragment into multiple IP/UDP packets. If a BT MPLS router drops a single IP fragment, the entire EAP-TLS session fails.
+·         Streamlined ECC Payload: An ECC P-384 certificate chain delivers equivalent security to a 7680-bit RSA key while keeping the total payload size down to ~4 KB – 6 KB. This allows RADIUS payloads to fit cleanly inside IP packets without WAN fragmentation.
+·         RTT Latency Optimisation: Each round-trip across a WAN circuit adds propagation delay (typically 10ms – 40ms over BT MPLS). By using ECC, the entire server certificate payload is delivered in fewer RADIUS challenge steps saving multiple round-trips. Total handshake execution over the WAN drops from ~300-500ms down to ~50-100ms.
+WAN Resilience & Failure Scenarios
+RADIUS Timeout & Retry Tuning
+Because RADIUS relies on Layer 4 UDP, dropped packets across the WAN must be retransmitted by the switch. Default Cisco IOS-XE timers exceed the native Windows supplicant EAP timeout threshold leading to client-side authentication failures during WAN degradation.
+To guarantee seamless failover across remote sites, the switch RADIUS architecture enforces 2-second timeouts with 2 retransmits and a 1-minute deadtime.
+·         6-Second Failover Window: If a PSN becomes unreachable, the local switch exhausts all retries in exactly 6 seconds before failing over to the secondary PSN – well within the supplicant timeout window.
+·         Dynamic Recovery: Marking unreachable servers as dead for 60 seconds prevents subsequent client authenticaitons from incurring WAN penalties while the primary circuit or PSN recovers.
+WAN Outage Survivability (Critical Recovery)
+If the WAN circuit drops completely, local switches lose connectivity to HQ PSNs. To ensure remote sites remain operational:
+·         Inaccessible Authentication Bypass: Switchports can be configured with critical recovery / critical vlan policies. If all DC PSNs become unreachable, the switch automatically places endpoints into a local fallback VLAN or grants basic network access until the WAN link recovers.
+Operational Overhead: Open Mode vs. Closed Mode
+Choosing between Open Mode (Low-Impact Deployment) and Closed Mode (High Security) represents a trade-off between operational friction and security posture – particularly during site rollouts over WAN connections.
+Impact Analysis Matrix
+Metric/Consideration
+Open Mode
+ (Rollout Phase)
+Closed Mode
+ (Target Security Posture)
+Auth Failure/WAN Drop Action
+Applies Pre-Auth ACL or fallback VLAN to maintain baseline connectivity while logging issues to ISE.
+Denies Layer 2 port access to unauthenticated endpoints in accordance with Zero Trust policy.
+Operational Impact & Risk
+Controlled: Ensures uninterrupted user workflow during endpoint certificate or agent onboarding.
+Predictable: Access is strictly gated; requires endpoints to maintain valid certs and active ISE connectivity.
+WAN Bandwidth/RADIUS Load
+Higher: Non-compliant hosts periodically re-attempt authentication across the WAN link.
+Optimised: Switch quiet-period timers actively suppress repetitive WAN auth attempts from non-compliant devices.
+Security Baseline
+Phased Transition: Grants restricted network access while profiling and remediating non-compliant endpoints.
+Full enforcement: Guarantees that only trusted, fully authenticated endpoints gain access to the corporate network.
+
+Infrastructure & Switch Resource Utilisation
+Deploying 802.1X and associated Layer 2 security features across local switches incurs minimal, predictable hardware resource usage.
+·         ASIC Session Tracking Table: Modern Catalyst platforms maintain a local entry in the hardware Access Session table for every active MAC address on 802.1X-enabled interface. Each active session consumes approximately ~1 KB of switch memory.
+·         TCAM Allocation (Dynamic ACLs): When the PSN pushes Downloadable ACLs (dACLs) across the WAN upon successful authorisation, these access lists are compiled directly into switch hardware TCAM. Standardising authorisation profiles minimises TCAM exhaustion.
+DHCP Snooping & Option 82 Optimisation: Enforcing ip dhcp snooping trust across inter-switch trunks while globally setting no ip dhcp snooping information option prevents switch CPUs from dropping or modifying relayed DHCP packets. This eliminates processing spikes at Layer 3 SVIs when local clients request IP leases from the centralised DHCP servers across the WAN circuit. 
